@@ -4,7 +4,7 @@ namespace Espo\Modules\LeadManager\Validators;
 
 use Espo\Core\Exceptions\BadRequest;
 
-class LogKickstartBookingValidator
+class LogKickstartBookingValidator implements LeadDataValidator
 {
     public function validate(\StdClass $data): void
     {

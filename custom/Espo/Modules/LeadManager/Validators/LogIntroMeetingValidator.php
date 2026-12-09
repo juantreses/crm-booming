@@ -6,7 +6,7 @@ use Espo\Core\Exceptions\BadRequest;
 use Espo\Custom\Enums\HomRating;
 use Espo\Custom\Enums\IntroMeetingOutcome;
 
-class LogIntroMeetingValidator
+class LogIntroMeetingValidator implements LeadDataValidator
 {
     public function validate(\StdClass $data): void
     {

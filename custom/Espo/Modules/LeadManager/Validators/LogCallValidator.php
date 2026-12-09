@@ -5,7 +5,7 @@ namespace Espo\Modules\LeadManager\Validators;
 use Espo\Core\Exceptions\BadRequest;
 use Espo\Custom\Enums\CallOutcome;
 
-class LogCallValidator
+class LogCallValidator implements LeadDataValidator
 {
     public function validate(\StdClass $data): void
     {

@@ -8,7 +8,12 @@ use Espo\Core\Exceptions\Conflict;
 use Espo\Core\Exceptions\Forbidden;
 use Espo\Core\Exceptions\NotFound;
 use Espo\Modules\LeadManager\Services\LeadEventService;
+use Espo\Modules\LeadManager\Validators\LeadDataValidator;
 use Espo\Modules\LeadManager\Validators\LogCallValidator;
+use Espo\Modules\LeadManager\Validators\LogIntroMeetingValidator;
+use Espo\Modules\LeadManager\Validators\LogKickstartBookingValidator;
+use Espo\Modules\LeadManager\Validators\LogKickstartValidator;
+use Espo\Modules\LeadManager\Validators\LogMessageOutcomeValidator;
 
 readonly class LeadEventApi
 {
@@ -19,7 +24,7 @@ readonly class LeadEventApi
 
     public function postActionLogCall(Request $request): array
     {
-        $data = $this->validateData($request);
+        $data = $this->validateData($request, new LogCallValidator());
         try {
             $result = $this->leadEventService->logCall($data);
 
@@ -47,7 +52,7 @@ readonly class LeadEventApi
 
     public function postActionLogKickstart(Request $request): array
     {
-        $data = $this->validateData($request);
+        $data = $this->validateData($request, new LogKickstartValidator());
 
         try {
             $result = $this->leadEventService->logKickstart($data);
@@ -73,7 +78,7 @@ readonly class LeadEventApi
 
     public function postActionLogMessageSent(Request $request): array
     {
-        $data = $this->validateData($request);
+        $data = $this->validateData($request, null);
 
         try {
             $result = $this->leadEventService->logMessageSent($data);
@@ -97,7 +102,7 @@ readonly class LeadEventApi
 
     public function postActionLogMessageOutcome(Request $request): array
     {
-        $data = $this->validateData($request);
+        $data = $this->validateData($request, new LogMessageOutcomeValidator());
         try {
             $result = $this->leadEventService->logMessageOutcome($data);
 
@@ -121,7 +126,7 @@ readonly class LeadEventApi
 
     public function postActionLogKickstartFollowUp(Request $request): array
     {
-        $data = $this->validateData($request);
+        $data = $this->validateData($request, new LogKickstartValidator());
 
         try {
             $result = $this->leadEventService->logKickstartFollowUp($data);
@@ -145,7 +150,7 @@ readonly class LeadEventApi
 
     public function postActionLogIntroMeeting(Request $request): array
     {
-        $data = $this->validateData($request);
+        $data = $this->validateData($request, new LogIntroMeetingValidator());
 
         try {
             $result = $this->leadEventService->logIntroMeeting($data);
@@ -172,7 +177,7 @@ readonly class LeadEventApi
 
     public function postActionBookKickstart(Request $request): array
     {
-        $data = $this->validateData($request);
+        $data = $this->validateData($request, new LogKickstartBookingValidator());
 
         try {
             $result = $this->leadEventService->bookKickstart($data);
@@ -198,7 +203,7 @@ readonly class LeadEventApi
 
     public function postActionLogRoyalty(Request $request): array
     {
-        $data = $this->validateData($request);
+        $data = $this->validateData($request, new LogKickstartValidator('RI'));
 
         try {
             $result = $this->leadEventService->logRoyalty($data);
@@ -225,7 +230,7 @@ readonly class LeadEventApi
 
     public function postActionLogRoyaltyFollowUp(Request $request): array
     {
-        $data = $this->validateData($request);
+        $data = $this->validateData($request, new LogKickstartValidator('RI'));
 
         try {
             $result = $this->leadEventService->logRoyaltyFollowUp($data);
@@ -248,7 +253,7 @@ readonly class LeadEventApi
 
     public function postActionBookRoyalty(Request $request): array
     {
-        $data = $this->validateData($request);
+        $data = $this->validateData($request, new LogKickstartBookingValidator());
 
         try {
             $result = $this->leadEventService->bookRoyalty($data);
@@ -299,12 +304,15 @@ readonly class LeadEventApi
         }
     }
 
-    private function validateData(Request $request): \stdClass
+    private function validateData(Request $request, ?LeadDataValidator $validator): \stdClass
     {
         $data = $request->getParsedBody();
 
-        $validator = new LogCallValidator();
-        $validator->validate($data);
+        if ($validator instanceof LeadDataValidator) {
+            $validator->validate($data);
+        } elseif (empty($data->id)) {
+            throw new BadRequest('Lead ID is required.');
+        }
 
         return $data;
     }

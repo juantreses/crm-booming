@@ -5,7 +5,7 @@ namespace Espo\Modules\LeadManager\Validators;
 use Espo\Core\Exceptions\BadRequest;
 use Espo\Custom\Enums\KickstartOutcome;
 
-class LogKickstartValidator
+class LogKickstartValidator implements LeadDataValidator
 {
     public function __construct(
         private readonly string $meetingLabel = 'Kickstart',
