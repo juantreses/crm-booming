@@ -99,8 +99,9 @@ SET @anon_sql = IF(@anon_table IN (SELECT table_name FROM information_schema.tab
   CONCAT('SELECT ''Skipped, table not found: ', @anon_table, ''' AS anonymize'));
 PREPARE anon_stmt FROM @anon_sql; EXECUTE anon_stmt; DEALLOCATE PREPARE anon_stmt;
 
--- Users: system/api users are left alone and "admin" keeps its user name. Everyone else
--- gets the user name coach_<hash>; look it up in the user list to log in as that user.
+-- Users: system/api users are left alone. Admins keep their user name, so you can log in
+-- with your own account. Everyone else gets the user name coach_<hash>: look it up in the
+-- user list to log in as that user.
 UPDATE user u
   JOIN anon_first_name f ON f.n = CRC32(CONCAT(u.id, 'f')) % 30
   JOIN anon_last_name l ON l.n = CRC32(CONCAT(u.id, 'l')) % 30
@@ -108,7 +109,7 @@ SET
   u.first_name = f.name,
   u.middle_name = NULL,
   u.last_name = CONCAT(l.name, ' ', UPPER(LEFT(MD5(u.id), 4))),
-  u.user_name = IF(u.user_name = 'admin', u.user_name, CONCAT('coach_', LEFT(MD5(u.id), 8))),
+  u.user_name = IF(u.type IN ('admin', 'super-admin'), u.user_name, CONCAT('coach_', LEFT(MD5(u.id), 8))),
   u.c_slug = IF(NULLIF(u.c_slug, '') IS NULL, u.c_slug, CONCAT('coach-', LEFT(MD5(u.id), 8))),
   u.c_telegram_username = IF(NULLIF(u.c_telegram_username, '') IS NULL, u.c_telegram_username,
     CONCAT('@coach_', LEFT(MD5(u.id), 8))),

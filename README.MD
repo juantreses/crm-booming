@@ -149,8 +149,9 @@ so the script is idempotent and relations stay intact. What it does:
 - The stream only keeps posts (with replaced text); attachments get a generic file name.
 - Passwords, API keys, 2FA secrets, mailbox passwords, tokens, logs and queues are cleared. Webhooks are disabled.
 
-Every user (except system/API users) gets the password `dev`. `admin` keeps its user name; other users are
-renamed to `coach_<hash>`: look up the user name in Administration > Users.
+Every user (except system/API users) gets the password `dev`. Admins keep their user name, so you log in with
+your own admin account and `dev`. Other users are renamed to `coach_<hash>`: look up the user name in
+Administration > Users.
 Uploaded files (`data/upload`) are not in the dump: don't copy them from production.
 
 When you add an entity or a field that holds personal data, add it to `bin/db-copy-anonymize.sql`.
