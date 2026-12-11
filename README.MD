@@ -103,7 +103,8 @@ cd ..
 
 2. Backup the production DB (sanitized dump).
 
-    Create a sanitized database dump file. The sanitizer SQL is appended to the dump so it runs on import.
+    Create a sanitized database dump file. The sanitizer and anonymizer SQL are appended to the dump so they run on import.
+    Until it is imported, the file still holds real personal data: import it right away and delete it afterwards.
 
 ```bash
 CONFIRM=1 DB_HOST=your_prod_host DB_USER=your_prod_user DB_PASSWORD=your_prod_password DB_NAME=your_prod_db OUT_FILE=db.sanitized.sql app/bin/db-copy-sanitize-dump.sh
@@ -117,17 +118,42 @@ CONFIRM=1 DB_HOST=your_prod_host DB_USER=your_prod_user DB_PASSWORD=your_prod_pa
 mysql -u espocrm_user -p --host=127.0.0.1 --port=3306 espocrm_db < db.sanitized.sql
 ```
 
-Use `your_db_password` for the password.
+Use `your_db_password` for the password. Then delete the dump:
 
-4. Sanitize the copied database (required).
+```bash
+rm db.sanitized.sql
+```
 
-Run the sanitizer script to prevent live syncs, cronjobs, and outbound mail in local/test.
+4. Sanitize and anonymize the copied database (required).
+
+Run the sanitizer script to prevent live syncs, cronjobs, and outbound mail in local/test, and to anonymize
+the personal data. It already ran on import; running it again is harmless and also covers a copy that was made
+another way.
 
 ```bash
 CONFIRM=1 DB_PASSWORD=your_db_password app/bin/db-copy-sanitize.sh
 ```
 
 If your DB is not local, you must also set `CONFIRM_REMOTE=1`. You can override connection settings with `DB_HOST`, `DB_PORT`, `DB_NAME`, and `DB_USER`.
+
+#### Anonymization
+
+`bin/db-copy-anonymize.sql` replaces personal data with fake data. Fake values are derived from the record id,
+so the script is idempotent and relations stay intact. What it does:
+
+- Contacts, leads, targets and users get fake names; streets, notes, survey data, descriptions and external IDs
+  are replaced; a date of birth keeps its year but gets another day.
+- All email addresses become `anon-<hash>@example.invalid` (a reserved domain that can never receive mail),
+  all phone numbers a fake `+324...` number.
+- Meetings, calls, tasks, emails, notes, orders, body scans, etc. get a generic name and their free text is replaced.
+- The stream only keeps posts (with replaced text); attachments get a generic file name.
+- Passwords, API keys, 2FA secrets, mailbox passwords, tokens, logs and queues are cleared. Webhooks are disabled.
+
+Every user (except system/API users) gets the password `dev`. `admin` keeps its user name; other users are
+renamed to `coach_<hash>`: look up the user name in Administration > Users.
+Uploaded files (`data/upload`) are not in the dump: don't copy them from production.
+
+When you add an entity or a field that holds personal data, add it to `bin/db-copy-anonymize.sql`.
 
 BELANGRIJK BIJ KOPIE
 Volgende queries moeten gerund worden op de test/lokale omgeving na het nemen van een kopie. Anders kan dit issues geven met foute syncs en mails:

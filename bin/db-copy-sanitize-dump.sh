@@ -2,7 +2,10 @@
 set -euo pipefail
 
 SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
-SQL_FILE="${SCRIPT_DIR}/db-copy-sanitize.sql"
+SQL_FILES=(
+  "${SCRIPT_DIR}/db-copy-sanitize.sql"
+  "${SCRIPT_DIR}/db-copy-anonymize.sql"
+)
 
 DB_HOST="${DB_HOST:-127.0.0.1}"
 DB_PORT="${DB_PORT:-3306}"
@@ -10,14 +13,16 @@ DB_NAME="${DB_NAME:-espocrm_db}"
 DB_USER="${DB_USER:-espocrm_user}"
 OUT_FILE="${OUT_FILE:-db.sanitized.sql}"
 
-if [[ ! -f "${SQL_FILE}" ]]; then
-  echo "SQL file not found: ${SQL_FILE}" >&2
-  exit 1
-fi
+for sql_file in "${SQL_FILES[@]}"; do
+  if [[ ! -f "${sql_file}" ]]; then
+    echo "SQL file not found: ${sql_file}" >&2
+    exit 1
+  fi
+done
 
 if [[ -z "${CONFIRM:-}" ]]; then
   echo "This will dump DB '${DB_NAME}' from ${DB_HOST}:${DB_PORT} to '${OUT_FILE}'."
-  echo "The dump will be sanitized on import by appending the sanitizer SQL."
+  echo "The dump will be sanitized and anonymized on import by appending the sanitizer SQL."
   echo "Set CONFIRM=1 to proceed."
   exit 1
 fi
@@ -29,6 +34,9 @@ if [[ "${DB_HOST}" == "127.0.0.1" || "${DB_HOST}" == "localhost" ]]; then
     exit 1
   fi
 fi
+
+# The dump holds real personal data until it is imported: only the owner may read it.
+umask 077
 
 MYSQLDUMP_ARGS=(
   "--host=${DB_HOST}"
@@ -49,8 +57,10 @@ fi
 
 {
   echo ""
-  echo "-- Sanitizer SQL appended by db-copy-sanitize-dump.sh"
-  cat "${SQL_FILE}"
+  echo "-- Sanitizer and anonymizer SQL appended by db-copy-sanitize-dump.sh"
+  cat "${SQL_FILES[@]}"
 } >> "${OUT_FILE}"
 
-echo "Sanitized dump written to ${OUT_FILE}"
+echo "Dump written to ${OUT_FILE}"
+echo "It still contains real personal data: it is only anonymized when you import it."
+echo "Import it right away, then delete it (rm ${OUT_FILE}). Never share or commit it."

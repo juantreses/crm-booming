@@ -2,20 +2,25 @@
 set -euo pipefail
 
 SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
-SQL_FILE="${SCRIPT_DIR}/db-copy-sanitize.sql"
+SQL_FILES=(
+  "${SCRIPT_DIR}/db-copy-sanitize.sql"
+  "${SCRIPT_DIR}/db-copy-anonymize.sql"
+)
 
 DB_HOST="${DB_HOST:-127.0.0.1}"
 DB_PORT="${DB_PORT:-3306}"
 DB_NAME="${DB_NAME:-espocrm_db}"
 DB_USER="${DB_USER:-espocrm_user}"
 
-if [[ ! -f "${SQL_FILE}" ]]; then
-  echo "SQL file not found: ${SQL_FILE}" >&2
-  exit 1
-fi
+for sql_file in "${SQL_FILES[@]}"; do
+  if [[ ! -f "${sql_file}" ]]; then
+    echo "SQL file not found: ${sql_file}" >&2
+    exit 1
+  fi
+done
 
 if [[ -z "${CONFIRM:-}" ]]; then
-  echo "This will sanitize DB '${DB_NAME}' on ${DB_HOST}:${DB_PORT}."
+  echo "This will sanitize and anonymize DB '${DB_NAME}' on ${DB_HOST}:${DB_PORT}."
   echo "Set CONFIRM=1 to proceed."
   exit 1
 fi
@@ -36,9 +41,10 @@ MYSQL_ARGS=(
 )
 
 if [[ -n "${DB_PASSWORD:-}" ]]; then
-  MYSQL_PWD="${DB_PASSWORD}" mysql "${MYSQL_ARGS[@]}" < "${SQL_FILE}"
+  cat "${SQL_FILES[@]}" | MYSQL_PWD="${DB_PASSWORD}" mysql "${MYSQL_ARGS[@]}"
 else
-  mysql "${MYSQL_ARGS[@]}" -p < "${SQL_FILE}"
+  cat "${SQL_FILES[@]}" | mysql "${MYSQL_ARGS[@]}" -p
 fi
 
-echo "DB sanitization complete."
+echo "DB sanitization and anonymization complete."
+echo "Every user now has the password: dev"
