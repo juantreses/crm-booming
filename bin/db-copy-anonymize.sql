@@ -2,13 +2,21 @@
 --
 -- Replaces personal data with fake data. Values are derived from the record id, so:
 --   * running it twice gives the same result (idempotent);
+
 --   * the same record always gets the same fake name/email/phone;
+
 --   * relations, ids, statuses, dates, amounts and other business data stay intact.
 --
 -- Run after db-copy-sanitize.sql (both scripts in bin/ do this for you).
 -- Every user (except system/api users) gets the password: dev
 --
 -- When you add an entity or a field with personal data, add it here too.
+-- Statements on tables that not every database has (newer Espo versions, extensions,
+-- logs, queues) are wrapped in a check: a missing table is reported and skipped.
+
+-- The guarded statements below are written as "..." strings: make sure that is not an identifier.
+SET @anon_old_sql_mode = @@SESSION.sql_mode;
+SET SESSION sql_mode = REPLACE(@@SESSION.sql_mode, 'ANSI_QUOTES', '');
 
 SET @anon_text = '[geanonimiseerd]';
 -- bcrypt hash of the password "dev"
@@ -74,7 +82,7 @@ SET
     CONCAT('Doorverwezen ', UPPER(LEFT(MD5(d.id), 4)))),
   d.c_source_url = NULL;
 
-UPDATE target t
+SET @anon_table = 'target', @anon_sql = "UPDATE target t
   JOIN anon_first_name f ON f.n = CRC32(CONCAT(t.id, 'f')) % 30
   JOIN anon_last_name l ON l.n = CRC32(CONCAT(t.id, 'l')) % 30
 SET
@@ -85,7 +93,11 @@ SET
   t.website = NULL,
   t.account_name = NULL,
   t.description = NULL,
-  t.address_street = NULL;
+  t.address_street = NULL";
+SET @anon_sql = IF(@anon_table IN (SELECT table_name FROM information_schema.tables
+  WHERE table_schema = DATABASE()), @anon_sql,
+  CONCAT('SELECT ''Skipped, table not found: ', @anon_table, ''' AS anonymize'));
+PREPARE anon_stmt FROM @anon_sql; EXECUTE anon_stmt; DEALLOCATE PREPARE anon_stmt;
 
 -- Users: system/api users are left alone and "admin" keeps its user name. Everyone else
 -- gets the user name coach_<hash>; look it up in the user list to log in as that user.
@@ -109,13 +121,21 @@ UPDATE user SET password = @anon_password WHERE type NOT IN ('system', 'api');
 UPDATE user SET api_key = NULL;
 
 -- 2FA secrets (also lets you log in without the 2FA of the real user)
-UPDATE user_data
-SET auth2_f_a = 0, auth2_f_a_method = NULL, auth2_f_a_totp_secret = NULL, auth2_f_a_email_address = NULL;
+SET @anon_table = 'user_data', @anon_sql = "UPDATE user_data
+SET auth2_f_a = 0, auth2_f_a_method = NULL, auth2_f_a_totp_secret = NULL, auth2_f_a_email_address = NULL";
+SET @anon_sql = IF(@anon_table IN (SELECT table_name FROM information_schema.tables
+  WHERE table_schema = DATABASE()), @anon_sql,
+  CONCAT('SELECT ''Skipped, table not found: ', @anon_table, ''' AS anonymize'));
+PREPARE anon_stmt FROM @anon_sql; EXECUTE anon_stmt; DEALLOCATE PREPARE anon_stmt;
 
 -- Preferences can hold an email signature with name/phone/address
-UPDATE preferences
+SET @anon_table = 'preferences', @anon_sql = "UPDATE preferences
 SET data = JSON_REMOVE(data, '$.signature')
-WHERE JSON_VALID(data) AND JSON_EXISTS(data, '$.signature');
+WHERE JSON_VALID(data) AND JSON_EXISTS(data, '$.signature')";
+SET @anon_sql = IF(@anon_table IN (SELECT table_name FROM information_schema.tables
+  WHERE table_schema = DATABASE()), @anon_sql,
+  CONCAT('SELECT ''Skipped, table not found: ', @anon_table, ''' AS anonymize'));
+PREPARE anon_stmt FROM @anon_sql; EXECUTE anon_stmt; DEALLOCATE PREPARE anon_stmt;
 
 -- ---------------------------------------------------------------------------
 -- Email addresses and phone numbers (shared by all entities)
@@ -165,20 +185,32 @@ SET
   name = CONCAT('Taak ', UPPER(LEFT(MD5(id), 6))),
   description = IF(NULLIF(description, '') IS NULL, description, @anon_text);
 
-UPDATE `case`
+SET @anon_table = 'case', @anon_sql = "UPDATE `case`
 SET
   name = CONCAT('Case ', UPPER(LEFT(MD5(id), 6))),
-  description = IF(NULLIF(description, '') IS NULL, description, @anon_text);
+  description = IF(NULLIF(description, '') IS NULL, description, @anon_text)";
+SET @anon_sql = IF(@anon_table IN (SELECT table_name FROM information_schema.tables
+  WHERE table_schema = DATABASE()), @anon_sql,
+  CONCAT('SELECT ''Skipped, table not found: ', @anon_table, ''' AS anonymize'));
+PREPARE anon_stmt FROM @anon_sql; EXECUTE anon_stmt; DEALLOCATE PREPARE anon_stmt;
 
-UPDATE opportunity
+SET @anon_table = 'opportunity', @anon_sql = "UPDATE opportunity
 SET
   name = CONCAT('Opportunity ', UPPER(LEFT(MD5(id), 6))),
-  description = IF(NULLIF(description, '') IS NULL, description, @anon_text);
+  description = IF(NULLIF(description, '') IS NULL, description, @anon_text)";
+SET @anon_sql = IF(@anon_table IN (SELECT table_name FROM information_schema.tables
+  WHERE table_schema = DATABASE()), @anon_sql,
+  CONCAT('SELECT ''Skipped, table not found: ', @anon_table, ''' AS anonymize'));
+PREPARE anon_stmt FROM @anon_sql; EXECUTE anon_stmt; DEALLOCATE PREPARE anon_stmt;
 
-UPDATE document
+SET @anon_table = 'document', @anon_sql = "UPDATE document
 SET
   name = CONCAT('Document ', UPPER(LEFT(MD5(id), 6))),
-  description = IF(NULLIF(description, '') IS NULL, description, @anon_text);
+  description = IF(NULLIF(description, '') IS NULL, description, @anon_text)";
+SET @anon_sql = IF(@anon_table IN (SELECT table_name FROM information_schema.tables
+  WHERE table_schema = DATABASE()), @anon_sql,
+  CONCAT('SELECT ''Skipped, table not found: ', @anon_table, ''' AS anonymize'));
+PREPARE anon_stmt FROM @anon_sql; EXECUTE anon_stmt; DEALLOCATE PREPARE anon_stmt;
 
 UPDATE c_note
 SET
@@ -207,9 +239,13 @@ SET
   description = IF(NULLIF(description, '') IS NULL, description, @anon_text);
 
 -- Herbalife IDs of the teams/coaches
-UPDATE c_team
+SET @anon_table = 'c_team', @anon_sql = "UPDATE c_team
 SET herbalife_i_d = CONCAT('HL', UPPER(LEFT(MD5(id), 8)))
-WHERE NULLIF(herbalife_i_d, '') IS NOT NULL;
+WHERE NULLIF(herbalife_i_d, '') IS NOT NULL";
+SET @anon_sql = IF(@anon_table IN (SELECT table_name FROM information_schema.tables
+  WHERE table_schema = DATABASE()), @anon_sql,
+  CONCAT('SELECT ''Skipped, table not found: ', @anon_table, ''' AS anonymize'));
+PREPARE anon_stmt FROM @anon_sql; EXECUTE anon_stmt; DEALLOCATE PREPARE anon_stmt;
 
 -- ---------------------------------------------------------------------------
 -- Emails
@@ -224,7 +260,11 @@ SET
   address_name_map = NULL,
   ics_contents = NULL;
 
-UPDATE sms SET body = @anon_text, from_name = NULL;
+SET @anon_table = 'sms', @anon_sql = "UPDATE sms SET body = @anon_text, from_name = NULL";
+SET @anon_sql = IF(@anon_table IN (SELECT table_name FROM information_schema.tables
+  WHERE table_schema = DATABASE()), @anon_sql,
+  CONCAT('SELECT ''Skipped, table not found: ', @anon_table, ''' AS anonymize'));
+PREPARE anon_stmt FROM @anon_sql; EXECUTE anon_stmt; DEALLOCATE PREPARE anon_stmt;
 
 -- ---------------------------------------------------------------------------
 -- Stream: keep only posts (text replaced). The other note types store copies of
@@ -234,7 +274,11 @@ DELETE FROM note WHERE type IS NULL OR type <> 'Post';
 UPDATE note SET post = IF(NULLIF(post, '') IS NULL, post, @anon_text), data = '{}';
 DELETE nu FROM note_user nu LEFT JOIN note n ON n.id = nu.note_id WHERE n.id IS NULL;
 DELETE nt FROM note_team nt LEFT JOIN note n ON n.id = nt.note_id WHERE n.id IS NULL;
-DELETE np FROM note_portal np LEFT JOIN note n ON n.id = np.note_id WHERE n.id IS NULL;
+SET @anon_table = 'note_portal', @anon_sql = "DELETE np FROM note_portal np LEFT JOIN note n ON n.id = np.note_id WHERE n.id IS NULL";
+SET @anon_sql = IF(@anon_table IN (SELECT table_name FROM information_schema.tables
+  WHERE table_schema = DATABASE()), @anon_sql,
+  CONCAT('SELECT ''Skipped, table not found: ', @anon_table, ''' AS anonymize'));
+PREPARE anon_stmt FROM @anon_sql; EXECUTE anon_stmt; DEALLOCATE PREPARE anon_stmt;
 
 -- ---------------------------------------------------------------------------
 -- Attachments: the files themselves are not in the dump, only their names
@@ -246,38 +290,144 @@ SET name = CONCAT('bestand-', LEFT(MD5(id), 8),
 -- ---------------------------------------------------------------------------
 -- Credentials and tokens
 -- ---------------------------------------------------------------------------
-UPDATE email_account SET password = NULL, smtp_password = NULL, username = NULL, smtp_username = NULL;
-UPDATE inbound_email SET password = NULL, smtp_password = NULL, username = NULL, smtp_username = NULL;
-UPDATE webhook SET is_active = 0, secret_key = NULL;
-UPDATE google_contacts_pair
-SET google_account_email = CONCAT('anon-', LEFT(MD5(id), 12), '@example.invalid');
-UPDATE google_calendar_user SET sync_token = NULL, page_token = NULL;
-UPDATE google_calendar_recurrent_event SET page_token = NULL;
+SET @anon_table = 'email_account', @anon_sql = "UPDATE email_account SET password = NULL, smtp_password = NULL, username = NULL, smtp_username = NULL";
+SET @anon_sql = IF(@anon_table IN (SELECT table_name FROM information_schema.tables
+  WHERE table_schema = DATABASE()), @anon_sql,
+  CONCAT('SELECT ''Skipped, table not found: ', @anon_table, ''' AS anonymize'));
+PREPARE anon_stmt FROM @anon_sql; EXECUTE anon_stmt; DEALLOCATE PREPARE anon_stmt;
+SET @anon_table = 'inbound_email', @anon_sql = "UPDATE inbound_email SET password = NULL, smtp_password = NULL, username = NULL, smtp_username = NULL";
+SET @anon_sql = IF(@anon_table IN (SELECT table_name FROM information_schema.tables
+  WHERE table_schema = DATABASE()), @anon_sql,
+  CONCAT('SELECT ''Skipped, table not found: ', @anon_table, ''' AS anonymize'));
+PREPARE anon_stmt FROM @anon_sql; EXECUTE anon_stmt; DEALLOCATE PREPARE anon_stmt;
+SET @anon_table = 'webhook', @anon_sql = "UPDATE webhook SET is_active = 0, secret_key = NULL";
+SET @anon_sql = IF(@anon_table IN (SELECT table_name FROM information_schema.tables
+  WHERE table_schema = DATABASE()), @anon_sql,
+  CONCAT('SELECT ''Skipped, table not found: ', @anon_table, ''' AS anonymize'));
+PREPARE anon_stmt FROM @anon_sql; EXECUTE anon_stmt; DEALLOCATE PREPARE anon_stmt;
+SET @anon_table = 'google_contacts_pair', @anon_sql = "UPDATE google_contacts_pair
+SET google_account_email = CONCAT('anon-', LEFT(MD5(id), 12), '@example.invalid')";
+SET @anon_sql = IF(@anon_table IN (SELECT table_name FROM information_schema.tables
+  WHERE table_schema = DATABASE()), @anon_sql,
+  CONCAT('SELECT ''Skipped, table not found: ', @anon_table, ''' AS anonymize'));
+PREPARE anon_stmt FROM @anon_sql; EXECUTE anon_stmt; DEALLOCATE PREPARE anon_stmt;
+SET @anon_table = 'google_calendar_user', @anon_sql = "UPDATE google_calendar_user SET sync_token = NULL, page_token = NULL";
+SET @anon_sql = IF(@anon_table IN (SELECT table_name FROM information_schema.tables
+  WHERE table_schema = DATABASE()), @anon_sql,
+  CONCAT('SELECT ''Skipped, table not found: ', @anon_table, ''' AS anonymize'));
+PREPARE anon_stmt FROM @anon_sql; EXECUTE anon_stmt; DEALLOCATE PREPARE anon_stmt;
+SET @anon_table = 'google_calendar_recurrent_event', @anon_sql = "UPDATE google_calendar_recurrent_event SET page_token = NULL";
+SET @anon_sql = IF(@anon_table IN (SELECT table_name FROM information_schema.tables
+  WHERE table_schema = DATABASE()), @anon_sql,
+  CONCAT('SELECT ''Skipped, table not found: ', @anon_table, ''' AS anonymize'));
+PREPARE anon_stmt FROM @anon_sql; EXECUTE anon_stmt; DEALLOCATE PREPARE anon_stmt;
 
-TRUNCATE TABLE auth_token;
-TRUNCATE TABLE app_secret;
-TRUNCATE TABLE password_change_request;
-TRUNCATE TABLE two_factor_code;
-TRUNCATE TABLE unique_id;
-TRUNCATE TABLE o_auth_account;
-TRUNCATE TABLE o_auth_access_token;
-TRUNCATE TABLE o_auth_refresh_token;
-TRUNCATE TABLE o_auth_authorization_code;
+SET @anon_table = 'auth_token', @anon_sql = "TRUNCATE TABLE auth_token";
+SET @anon_sql = IF(@anon_table IN (SELECT table_name FROM information_schema.tables
+  WHERE table_schema = DATABASE()), @anon_sql,
+  CONCAT('SELECT ''Skipped, table not found: ', @anon_table, ''' AS anonymize'));
+PREPARE anon_stmt FROM @anon_sql; EXECUTE anon_stmt; DEALLOCATE PREPARE anon_stmt;
+SET @anon_table = 'app_secret', @anon_sql = "TRUNCATE TABLE app_secret";
+SET @anon_sql = IF(@anon_table IN (SELECT table_name FROM information_schema.tables
+  WHERE table_schema = DATABASE()), @anon_sql,
+  CONCAT('SELECT ''Skipped, table not found: ', @anon_table, ''' AS anonymize'));
+PREPARE anon_stmt FROM @anon_sql; EXECUTE anon_stmt; DEALLOCATE PREPARE anon_stmt;
+SET @anon_table = 'password_change_request', @anon_sql = "TRUNCATE TABLE password_change_request";
+SET @anon_sql = IF(@anon_table IN (SELECT table_name FROM information_schema.tables
+  WHERE table_schema = DATABASE()), @anon_sql,
+  CONCAT('SELECT ''Skipped, table not found: ', @anon_table, ''' AS anonymize'));
+PREPARE anon_stmt FROM @anon_sql; EXECUTE anon_stmt; DEALLOCATE PREPARE anon_stmt;
+SET @anon_table = 'two_factor_code', @anon_sql = "TRUNCATE TABLE two_factor_code";
+SET @anon_sql = IF(@anon_table IN (SELECT table_name FROM information_schema.tables
+  WHERE table_schema = DATABASE()), @anon_sql,
+  CONCAT('SELECT ''Skipped, table not found: ', @anon_table, ''' AS anonymize'));
+PREPARE anon_stmt FROM @anon_sql; EXECUTE anon_stmt; DEALLOCATE PREPARE anon_stmt;
+SET @anon_table = 'unique_id', @anon_sql = "TRUNCATE TABLE unique_id";
+SET @anon_sql = IF(@anon_table IN (SELECT table_name FROM information_schema.tables
+  WHERE table_schema = DATABASE()), @anon_sql,
+  CONCAT('SELECT ''Skipped, table not found: ', @anon_table, ''' AS anonymize'));
+PREPARE anon_stmt FROM @anon_sql; EXECUTE anon_stmt; DEALLOCATE PREPARE anon_stmt;
+SET @anon_table = 'o_auth_account', @anon_sql = "TRUNCATE TABLE o_auth_account";
+SET @anon_sql = IF(@anon_table IN (SELECT table_name FROM information_schema.tables
+  WHERE table_schema = DATABASE()), @anon_sql,
+  CONCAT('SELECT ''Skipped, table not found: ', @anon_table, ''' AS anonymize'));
+PREPARE anon_stmt FROM @anon_sql; EXECUTE anon_stmt; DEALLOCATE PREPARE anon_stmt;
+SET @anon_table = 'o_auth_access_token', @anon_sql = "TRUNCATE TABLE o_auth_access_token";
+SET @anon_sql = IF(@anon_table IN (SELECT table_name FROM information_schema.tables
+  WHERE table_schema = DATABASE()), @anon_sql,
+  CONCAT('SELECT ''Skipped, table not found: ', @anon_table, ''' AS anonymize'));
+PREPARE anon_stmt FROM @anon_sql; EXECUTE anon_stmt; DEALLOCATE PREPARE anon_stmt;
+SET @anon_table = 'o_auth_refresh_token', @anon_sql = "TRUNCATE TABLE o_auth_refresh_token";
+SET @anon_sql = IF(@anon_table IN (SELECT table_name FROM information_schema.tables
+  WHERE table_schema = DATABASE()), @anon_sql,
+  CONCAT('SELECT ''Skipped, table not found: ', @anon_table, ''' AS anonymize'));
+PREPARE anon_stmt FROM @anon_sql; EXECUTE anon_stmt; DEALLOCATE PREPARE anon_stmt;
+SET @anon_table = 'o_auth_authorization_code', @anon_sql = "TRUNCATE TABLE o_auth_authorization_code";
+SET @anon_sql = IF(@anon_table IN (SELECT table_name FROM information_schema.tables
+  WHERE table_schema = DATABASE()), @anon_sql,
+  CONCAT('SELECT ''Skipped, table not found: ', @anon_table, ''' AS anonymize'));
+PREPARE anon_stmt FROM @anon_sql; EXECUTE anon_stmt; DEALLOCATE PREPARE anon_stmt;
 
 -- ---------------------------------------------------------------------------
 -- Logs and queues (IP addresses, user names, copies of data)
 -- ---------------------------------------------------------------------------
-TRUNCATE TABLE auth_log_record;
-TRUNCATE TABLE action_history_record;
-TRUNCATE TABLE app_log_record;
-TRUNCATE TABLE notification;
-TRUNCATE TABLE import_error;
-TRUNCATE TABLE lead_capture_log_record;
-TRUNCATE TABLE campaign_log_record;
-TRUNCATE TABLE email_queue_item;
-TRUNCATE TABLE webhook_queue_item;
-TRUNCATE TABLE webhook_event_queue_item;
-TRUNCATE TABLE job;
+SET @anon_table = 'auth_log_record', @anon_sql = "TRUNCATE TABLE auth_log_record";
+SET @anon_sql = IF(@anon_table IN (SELECT table_name FROM information_schema.tables
+  WHERE table_schema = DATABASE()), @anon_sql,
+  CONCAT('SELECT ''Skipped, table not found: ', @anon_table, ''' AS anonymize'));
+PREPARE anon_stmt FROM @anon_sql; EXECUTE anon_stmt; DEALLOCATE PREPARE anon_stmt;
+SET @anon_table = 'action_history_record', @anon_sql = "TRUNCATE TABLE action_history_record";
+SET @anon_sql = IF(@anon_table IN (SELECT table_name FROM information_schema.tables
+  WHERE table_schema = DATABASE()), @anon_sql,
+  CONCAT('SELECT ''Skipped, table not found: ', @anon_table, ''' AS anonymize'));
+PREPARE anon_stmt FROM @anon_sql; EXECUTE anon_stmt; DEALLOCATE PREPARE anon_stmt;
+SET @anon_table = 'app_log_record', @anon_sql = "TRUNCATE TABLE app_log_record";
+SET @anon_sql = IF(@anon_table IN (SELECT table_name FROM information_schema.tables
+  WHERE table_schema = DATABASE()), @anon_sql,
+  CONCAT('SELECT ''Skipped, table not found: ', @anon_table, ''' AS anonymize'));
+PREPARE anon_stmt FROM @anon_sql; EXECUTE anon_stmt; DEALLOCATE PREPARE anon_stmt;
+SET @anon_table = 'notification', @anon_sql = "TRUNCATE TABLE notification";
+SET @anon_sql = IF(@anon_table IN (SELECT table_name FROM information_schema.tables
+  WHERE table_schema = DATABASE()), @anon_sql,
+  CONCAT('SELECT ''Skipped, table not found: ', @anon_table, ''' AS anonymize'));
+PREPARE anon_stmt FROM @anon_sql; EXECUTE anon_stmt; DEALLOCATE PREPARE anon_stmt;
+SET @anon_table = 'import_error', @anon_sql = "TRUNCATE TABLE import_error";
+SET @anon_sql = IF(@anon_table IN (SELECT table_name FROM information_schema.tables
+  WHERE table_schema = DATABASE()), @anon_sql,
+  CONCAT('SELECT ''Skipped, table not found: ', @anon_table, ''' AS anonymize'));
+PREPARE anon_stmt FROM @anon_sql; EXECUTE anon_stmt; DEALLOCATE PREPARE anon_stmt;
+SET @anon_table = 'lead_capture_log_record', @anon_sql = "TRUNCATE TABLE lead_capture_log_record";
+SET @anon_sql = IF(@anon_table IN (SELECT table_name FROM information_schema.tables
+  WHERE table_schema = DATABASE()), @anon_sql,
+  CONCAT('SELECT ''Skipped, table not found: ', @anon_table, ''' AS anonymize'));
+PREPARE anon_stmt FROM @anon_sql; EXECUTE anon_stmt; DEALLOCATE PREPARE anon_stmt;
+SET @anon_table = 'campaign_log_record', @anon_sql = "TRUNCATE TABLE campaign_log_record";
+SET @anon_sql = IF(@anon_table IN (SELECT table_name FROM information_schema.tables
+  WHERE table_schema = DATABASE()), @anon_sql,
+  CONCAT('SELECT ''Skipped, table not found: ', @anon_table, ''' AS anonymize'));
+PREPARE anon_stmt FROM @anon_sql; EXECUTE anon_stmt; DEALLOCATE PREPARE anon_stmt;
+SET @anon_table = 'email_queue_item', @anon_sql = "TRUNCATE TABLE email_queue_item";
+SET @anon_sql = IF(@anon_table IN (SELECT table_name FROM information_schema.tables
+  WHERE table_schema = DATABASE()), @anon_sql,
+  CONCAT('SELECT ''Skipped, table not found: ', @anon_table, ''' AS anonymize'));
+PREPARE anon_stmt FROM @anon_sql; EXECUTE anon_stmt; DEALLOCATE PREPARE anon_stmt;
+SET @anon_table = 'webhook_queue_item', @anon_sql = "TRUNCATE TABLE webhook_queue_item";
+SET @anon_sql = IF(@anon_table IN (SELECT table_name FROM information_schema.tables
+  WHERE table_schema = DATABASE()), @anon_sql,
+  CONCAT('SELECT ''Skipped, table not found: ', @anon_table, ''' AS anonymize'));
+PREPARE anon_stmt FROM @anon_sql; EXECUTE anon_stmt; DEALLOCATE PREPARE anon_stmt;
+SET @anon_table = 'webhook_event_queue_item', @anon_sql = "TRUNCATE TABLE webhook_event_queue_item";
+SET @anon_sql = IF(@anon_table IN (SELECT table_name FROM information_schema.tables
+  WHERE table_schema = DATABASE()), @anon_sql,
+  CONCAT('SELECT ''Skipped, table not found: ', @anon_table, ''' AS anonymize'));
+PREPARE anon_stmt FROM @anon_sql; EXECUTE anon_stmt; DEALLOCATE PREPARE anon_stmt;
+SET @anon_table = 'job', @anon_sql = "TRUNCATE TABLE job";
+SET @anon_sql = IF(@anon_table IN (SELECT table_name FROM information_schema.tables
+  WHERE table_schema = DATABASE()), @anon_sql,
+  CONCAT('SELECT ''Skipped, table not found: ', @anon_table, ''' AS anonymize'));
+PREPARE anon_stmt FROM @anon_sql; EXECUTE anon_stmt; DEALLOCATE PREPARE anon_stmt;
 
 DROP TEMPORARY TABLE IF EXISTS anon_first_name;
 DROP TEMPORARY TABLE IF EXISTS anon_last_name;
+
+SET SESSION sql_mode = @anon_old_sql_mode;
