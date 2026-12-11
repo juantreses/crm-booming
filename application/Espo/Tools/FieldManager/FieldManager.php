@@ -258,6 +258,7 @@ class FieldManager
 
     /**
      * @param array<string, mixed> $fieldDefs
+     * @throws BadRequest
      * @throws Error
      */
     public function update(string $scope, string $name, array $fieldDefs): void
@@ -269,6 +270,7 @@ class FieldManager
 
     /**
      * @param array<string, mixed> $fieldDefs
+     * @throws BadRequest
      * @throws Error
      */
     private function write(string $scope, string $name, array $fieldDefs, bool $isNew = false): void
@@ -749,12 +751,13 @@ class FieldManager
     /**
      * @param array<string, mixed> $fieldDefs
      * @return array<string, mixed>
+     * @throws BadRequest
      */
     private function prepareFieldDefs(string $scope, string $name, array $fieldDefs): array
     {
         $type = $fieldDefs[FieldParam::TYPE] ?? throw new RuntimeException("No type.");
 
-        $params = $this->prepareFieldParams($scope, $type, $fieldDefs);
+        $params = $this->prepareFieldParams($scope, $name, $type, $fieldDefs);
 
         $currentCustomFieldDefs = $this->getCustomFieldDefs($scope, $name) ?? [];
         $currentFieldDefs = $this->getFieldDefs($scope, $name) ?? [];
@@ -774,6 +777,10 @@ class FieldManager
 
             if ($paramType === FieldType::BOOL) {
                 $defaultParamValue = false;
+            }
+
+            if ($paramType !== null) {
+                $this->validateParamValue($param, $paramType, $paramValue);
             }
 
             $actualValue = array_key_exists($param, $currentFieldDefs) ?
@@ -813,6 +820,7 @@ class FieldManager
 
     /**
      * @param array<string, mixed> $fieldDefs
+     * @throws BadRequest
      */
     private function normalizeDefs(string $scope, string $fieldName, array $fieldDefs): stdClass
     {
@@ -826,9 +834,11 @@ class FieldManager
             ];
         }
 
+        $metaLinkDefs = $this->metadataHelper->getLinkDefsInFieldMeta($scope, $fieldDefs);
+
+        // @todo Revise. Should be field type defs, not field defs. Fix and test.
         /** Save links for the field. */
         $linkDefs = $fieldDefs['linkDefs'] ?? null;
-        $metaLinkDefs = $this->metadataHelper->getLinkDefsInFieldMeta($scope, $fieldDefs);
 
         if (isset($linkDefs) || isset($metaLinkDefs)) {
             $metaLinkDefs = $metaLinkDefs ?? [];
@@ -957,35 +967,34 @@ class FieldManager
     }
 
     /**
-     * @param stdClass[] $additionalParamDefsList
+     * @param array{name: string, type: string}[] $defsList
      * @return array<string, mixed>
      */
-    private function getAdditionalParamList(string $scope, string $type, array $additionalParamDefsList): array
+    private function getAdditionalParams(string $scope, string $type, array $defsList): array
     {
-        $additionalParamList = $this->additionalParamList;
+        $output = $this->additionalParamList;
 
         if ($this->metadata->get("scopes.$scope.lockable") === true) {
-            $additionalParamList['notLockable'] = [
+            $output['notLockable'] = [
                 FieldParam::TYPE => FieldType::BOOL,
             ];
         }
 
-        foreach ($additionalParamDefsList as $additionalParam) {
-            $additionalParamList[$additionalParam->name] = [
-                FieldParam::TYPE => $additionalParam->type ?? $type,
+        foreach ($defsList as $it) {
+            $output[$it['name']] = [
+                FieldParam::TYPE => $it['type'] ?? $type,
             ];
         }
 
-        return $additionalParamList;
+        return $output;
     }
 
     /**
-     * @param array<string, mixed> $fieldDefs
      * @return array<string, mixed>[]
      */
-    private function getFieldTypeParamList(array $fieldDefs): mixed
+    private function getFieldTypeParamList(string $type): mixed
     {
-        $fieldTypeDefs = $this->metadataHelper->getFieldDefsByType($fieldDefs);
+        $fieldTypeDefs = $this->metadata->get("fields.$type") ?? [];
 
         return $fieldTypeDefs['params'] ?? [];
     }
@@ -994,15 +1003,18 @@ class FieldManager
      * @param array<string, mixed> $fieldDefs
      * @return array<string, array<string, mixed>>
      */
-    private function prepareFieldParams(string $scope, string $type, array $fieldDefs): array
+    private function prepareFieldParams(string $scope, string $field, string $type, array $fieldDefs): array
     {
-        $additionalParamList = $this->getAdditionalParamList(
+        $additionalParamDefsList =
+            $this->metadata->get("entityDefs.$scope.fields.$field.fieldManagerAdditionalParamList") ?? [];
+
+        $additionalParamDefs = $this->getAdditionalParams(
             scope: $scope,
             type: $type,
-            additionalParamDefsList: $fieldDefs['fieldManagerAdditionalParamList'] ?? [],
+            defsList: $additionalParamDefsList,
         );
 
-        $paramDataList = $this->getFieldTypeParamList($fieldDefs);
+        $paramDataList = $this->getFieldTypeParamList($type);
 
         $params = [];
 
@@ -1010,7 +1022,7 @@ class FieldManager
             $params[$paramData['name']] = $paramData;
         }
 
-        foreach ($additionalParamList as $paramName => $paramValue) {
+        foreach ($additionalParamDefs as $paramName => $paramValue) {
             if (isset($params[$paramName])) {
                 continue;
             }
@@ -1071,5 +1083,19 @@ class FieldManager
         }
 
         $fieldDefs = array_intersect_key($fieldDefs, array_fill_keys($allowedList, true));
+    }
+
+    /**
+     * @throws BadRequest
+     */
+    private function validateParamValue(string $param, string $type, mixed $value): void
+    {
+        if ($value === null) {
+            return;
+        }
+
+        if ($type === FieldType::INT && filter_var($value, FILTER_VALIDATE_INT) === false) {
+            throw new BadRequest("Parameter '$param' must be an integer.");
+        }
     }
 }

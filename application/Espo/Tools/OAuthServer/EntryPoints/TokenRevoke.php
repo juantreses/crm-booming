@@ -29,6 +29,7 @@
 
 namespace Espo\Tools\OAuthServer\EntryPoints;
 
+use Espo\Core\Api\Auth;
 use Espo\Core\Api\Request;
 use Espo\Core\Api\Response;
 use Espo\Core\EntryPoint\EntryPoint;
@@ -123,7 +124,8 @@ class TokenRevoke implements EntryPoint
      */
     private function obtainAuthorizationFromHeader(Request $request): array
     {
-        $headerValue = $request->getHeader(self::HEADER_AUTHORIZATION);
+        $headerValue = $request->getHeader(self::HEADER_AUTHORIZATION) ??
+            $request->getHeader(Auth::HEADER_HTTP_ESPO_CGI_AUTH);
 
         if (!$headerValue) {
             return [null, null];

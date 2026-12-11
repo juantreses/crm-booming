@@ -28300,6 +28300,7 @@ define("views/fields/text", ["exports", "views/fields/base", "helpers/misc/mailt
     changeInterval = 5;
     shrinkThreshold = 10;
     searchTypeList = ['contains', 'startsWith', 'equals', 'endsWith', 'like', 'notContains', 'notLike', 'isEmpty', 'isNotEmpty'];
+    textareaResizeObserver = null;
     setup() {
       super.setup();
       this.addActionHandler('seeMoreText', () => this.seeMore());
@@ -28317,6 +28318,7 @@ define("views/fields/text", ["exports", "views/fields/base", "helpers/misc/mailt
       }
       this.on('remove', () => {
         $(window).off('resize.see-more-' + this.cid);
+        this.disconnectTextareaResizeObserver();
         if (this.textAreaElement) {
           this.textAreaElement.removeEventListener('keydown', this.onKeyDownMarkdownBind);
           this.textAreaElement = null;
@@ -28400,7 +28402,8 @@ define("views/fields/text", ["exports", "views/fields/base", "helpers/misc/mailt
       const scrollHeight = (_this$$element = this.$element) === null || _this$$element === void 0 ? void 0 : _this$$element.prop('scrollHeight');
       const clientHeight = (_this$$element2 = this.$element) === null || _this$$element2 === void 0 ? void 0 : _this$$element2.prop('clientHeight');
       if (typeof lastHeight === 'undefined' && clientHeight === 0) {
-        setTimeout(this.controlTextareaHeight.bind(this), 10);
+        // Needed for mobile. Timeout does not work well.
+        this.controlTextareaHeightWhenVisible();
         return;
       }
       const element = (_this$$element3 = this.$element) === null || _this$$element3 === void 0 ? void 0 : _this$$element3.get(0);
@@ -28448,6 +28451,33 @@ define("views/fields/text", ["exports", "views/fields/base", "helpers/misc/mailt
         tryShrink();
       }
     }
+    controlTextareaHeightWhenVisible() {
+      const element = this.textAreaElement;
+      if (!element) {
+        return;
+      }
+      if (this.textareaResizeObserver) {
+        this.disconnectTextareaResizeObserver();
+      }
+      const observer = new ResizeObserver(() => {
+        if (this.textAreaElement !== element) {
+          this.disconnectTextareaResizeObserver();
+          return;
+        }
+        if (element.clientHeight === 0) {
+          return;
+        }
+        this.disconnectTextareaResizeObserver();
+        this.controlTextareaHeight();
+      });
+      this.textareaResizeObserver = observer;
+      observer.observe(element);
+    }
+    disconnectTextareaResizeObserver() {
+      var _this$textareaResizeO;
+      (_this$textareaResizeO = this.textareaResizeObserver) === null || _this$textareaResizeO === void 0 || _this$textareaResizeO.disconnect();
+      this.textareaResizeObserver = null;
+    }
     isCut() {
       return !this.seeMoreText && !this.seeMoreDisabled;
     }
@@ -28464,6 +28494,7 @@ define("views/fields/text", ["exports", "views/fields/base", "helpers/misc/mailt
       }
     }
     afterRender() {
+      this.disconnectTextareaResizeObserver();
       this.textAreaElement = null;
       if (this.mode === this.MODE_EDIT) {
         this.textAreaElement = this.element ? this.element.querySelector('textarea') : null;
@@ -28661,6 +28692,12 @@ define("views/fields/text", ["exports", "views/fields/base", "helpers/misc/mailt
     }
     _lastEnteredKeyIsEnter = false;
     onKeyDownMarkdown(event) {
+      // An IME composition is in progress. The key is handled by the IME, the textarea must not be modified.
+      // noinspection JSDeprecatedSymbols
+      if (event.isComposing || event.keyCode === 229) {
+        this._lastEnteredKeyIsEnter = false;
+        return;
+      }
       const key = Espo.Utils.getKeyFromKeyEvent(event);
       if (key !== 'Enter') {
         this._lastEnteredKeyIsEnter = false;
@@ -28679,7 +28716,7 @@ define("views/fields/text", ["exports", "views/fields/base", "helpers/misc/mailt
         value
       } = target;
       const before = value.substring(0, selectionStart);
-      const after = value.substring(selectionEnd);
+      //const after = value.substring(selectionEnd);
 
       // Last line, a list item syntax.
       const match = before.match(/(^|\n)( *[-*]|\d+\.) ([^\n]*)$/);
@@ -28694,8 +28731,8 @@ define("views/fields/text", ["exports", "views/fields/base", "helpers/misc/mailt
       }
       event.preventDefault();
       if (match[3].trim() === '' && lastEnteredKeyIsEnter) {
-        target.value = before.substring(0, match.index) + '\n' + after;
-        target.selectionStart = target.selectionEnd = target.value.length - after.length;
+        target.setSelectionRange(match.index ?? 0, selectionEnd);
+        this.insertTextIntoTextarea(target, '\n');
         this.controlTextareaHeight();
         return;
       }
@@ -28708,9 +28745,21 @@ define("views/fields/text", ["exports", "views/fields/base", "helpers/misc/mailt
         }
       }
       const newLine = "\n" + itemPart + " ";
-      target.value = before + newLine + after;
-      target.selectionStart = target.selectionEnd = target.value.length - after.length;
+      this.insertTextIntoTextarea(target, newLine);
       this.controlTextareaHeight();
+    }
+    insertTextIntoTextarea(target, text) {
+      // Using execCommand rather than setting the value to preserve the undo history and not to reset
+      // the IME state (mobile keyboards re-initialize when the value is set programmatically).
+
+      // noinspection JSDeprecatedSymbols
+      if (document.execCommand('insertText', false, text)) {
+        return;
+      }
+      target.setRangeText(text, target.selectionStart, target.selectionEnd, 'end');
+      target.dispatchEvent(new Event('input', {
+        bubbles: true
+      }));
     }
     handleKeyDownMarkdown(event, key) {
       const target = event.target;
@@ -48939,12 +48988,13 @@ define("views/email/fields/body", ["exports", "views/fields/wysiwyg"], function 
         Espo.Ui.notify();
         this.listenToOnce(view, 'insert', /** string */string => {
           if (this.$summernote) {
+            // The value is HTML-escaped by the server.
             if (string.includes('\n')) {
               string = string.replace(/\r\n|\r|\n/g, '<br>');
               const html = '<p>' + string + '</p>';
               this.$summernote.summernote('editor.pasteHTML', html);
             } else {
-              this.$summernote.summernote('editor.insertText', string);
+              this.$summernote.summernote('editor.pasteHTML', string);
             }
           }
           this.clearView('insertFieldDialog');
@@ -61091,10 +61141,9 @@ define("views/fields/url-multiple", ["exports", "views/fields/array"], function 
         value = this.strip(value);
       }
       try {
-        if (decodeURIComponent(value) !== value) {
-          return value;
+        if (decodeURIComponent(value) === value) {
+          value = encodeURI(value);
         }
-        value = encodeURI(value);
       } catch (e) {
         console.warn(`Malformed URI ${value}.`);
       }
